@@ -77,6 +77,19 @@
     .card-summary { background: #f2f7ff; border-radius: 8px; padding: 10px 12px; font-size: 12px; color: #333; margin-bottom: 10px; line-height: 1.6; }
     .empty-msg { text-align: center; color: #aaa; font-size: 13px; padding: 30px 0; }
 
+    /* 履歴：カテゴリー別合計の表（左に支出、右に収入） */
+    .month-summary { margin: 15px 0 20px; font-size: 13px; }
+    .summary-cols { display: flex; gap: 14px; }
+    .summary-col { flex: 1; min-width: 0; }
+    .summary-head { font-size: 12px; font-weight: bold; color: #8e8e93; padding-bottom: 4px; border-bottom: 1px solid #eee; }
+    .summary-row { display: flex; align-items: center; gap: 6px; padding: 5px 0; }
+    .summary-row .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .summary-row .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #333; }
+    .summary-row .val { font-weight: bold; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .summary-row.zero .name { color: #b0b0b5; }
+    .summary-total { display: flex; gap: 14px; margin-top: 4px; padding-top: 8px; border-top: 1.5px solid #d1d1d6; font-weight: bold; }
+    .summary-total > div { flex: 1; display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+
     /* 編集モーダル（下から出てくるシート） */
     .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 2000; align-items: flex-end; justify-content: center; }
     .modal-overlay.show { display: flex; }
@@ -144,10 +157,8 @@
     <label style="font-size: 12px; color: #666;">表示する月</label>
     <input type="month" id="history-month" onchange="updateTable()">
     
-    <div style="display: flex; gap: 10px; margin-top: 15px; margin-bottom: 20px;">
-      <div style="width: 50%;"><canvas id="historyExpenseChart"></canvas></div>
-      <div style="width: 50%;"><canvas id="historyIncomeChart"></canvas></div>
-    </div>
+    <!-- その月のカテゴリー別合計（支出｜収入の2列の表） -->
+    <div id="month-summary" class="month-summary"></div>
 
     <div class="segmented-control">
       <button id="subtab-all" class="active" onclick="switchTableTab('すべて')">すべて</button>
@@ -188,11 +199,10 @@
       <div><canvas id="lineChart"></canvas></div>
       <div style="text-align: center; font-size: 14px; font-weight: bold; margin-top: 10px;">月別 合計収支</div>
       <div><canvas id="monthlyBarChart"></canvas></div>
-      <div style="text-align: center; font-size: 14px; font-weight: bold; margin-top: 10px;">今月の内訳</div>
-      <div style="display: flex; gap: 10px;">
-        <div style="width: 50%;"><canvas id="expenseChart"></canvas></div>
-        <div style="width: 50%;"><canvas id="incomeChart"></canvas></div>
-      </div>
+      <!-- 月別のクレジットカード使用額（使い始めた月から） -->
+      <div style="text-align: center; font-size: 14px; font-weight: bold; margin-top: 10px;">月別 クレカ使用額</div>
+      <div><canvas id="creditBarChart"></canvas></div>
+      <div id="credit-empty" class="empty-msg" style="display: none;">カードの利用記録はまだありません</div>
     </div>
     
     <hr style="border: none; border-top: 1px solid #eee; margin-top: 30px;">
@@ -440,44 +450,7 @@
     updateCategoryOptions();
     initCardSettingsUI();
 
-    let lineChart, monthlyBarChart, expenseChart, incomeChart, historyExpenseChart, historyIncomeChart;
-
-    Chart.register({
-      id: 'centerText',
-      afterDraw(chart, args, options) {
-        if (!options.text) return;
-        const { ctx, chartArea: { top, height, width, left } } = chart;
-        
-        let centerX = left + width / 2;
-        let centerY = top + height / 2;
-        let innerRadius = (Math.min(width, height) / 2) * 0.7; 
-        
-        const meta = chart.getDatasetMeta(0);
-        if (meta && meta.data && meta.data.length > 0) {
-          centerX = meta.data[0].x;
-          centerY = meta.data[0].y;
-          innerRadius = meta.data[0].innerRadius;
-        }
-        
-        ctx.save();
-        const maxTextWidth = innerRadius * 2 * 0.85;
-        const baseFontSize = 20;
-        ctx.font = `bold ${baseFontSize}px sans-serif`;
-        const textWidth = ctx.measureText(options.text).width;
-        
-        let optimalFontSize = Math.floor((maxTextWidth / textWidth) * baseFontSize);
-        optimalFontSize = Math.min(optimalFontSize, 22); 
-        optimalFontSize = Math.max(optimalFontSize, 9);  
-        
-        ctx.font = `bold ${optimalFontSize}px sans-serif`;
-        ctx.fillStyle = '#666';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        
-        ctx.fillText(options.text, centerX, centerY);
-        ctx.restore();
-      }
-    });
+    let lineChart, monthlyBarChart, creditBarChart;
 
     function switchScreen(id) {
       document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -717,47 +690,32 @@
         listElem.appendChild(group);
       });
 
-      if (historyExpenseChart) historyExpenseChart.destroy();
-      if (historyIncomeChart) historyIncomeChart.destroy();
-
-      const createD = (id, data, total, type, title) => {
-        const labels = [];
-        const values = [];
-        const bgColors = [];
-
-        categoriesData[type].forEach(cat => {
-          if (data[cat]) {
-            labels.push(cat);
-            values.push(data[cat]);
-            bgColors.push(categoryColors[cat] || '#cccccc');
-          }
-        });
-
-        Object.keys(data).forEach(cat => {
-          if (!categoriesData[type].includes(cat) && data[cat]) {
-            labels.push(cat);
-            values.push(data[cat]);
-            bgColors.push(categoryColors[cat] || '#cccccc');
-          }
-        });
-        
-        return new Chart(document.getElementById(id), {
-          type: 'doughnut',
-          data: { labels: labels, datasets: [{ data: values, backgroundColor: bgColors }] },
-          options: {
-            cutout: '70%',
-            plugins: {
-              legend: { display: false },
-              title: { display: true, text: title, font: { size: 12 } },
-              centerText: { text: total.toLocaleString() + '円' },
-              tooltip: { callbacks: { label: function(context) { return context.label + ': ' + context.parsed.toLocaleString() + '円'; } } }
-            }
-          }
-        });
+      // カテゴリー別合計の表（左: 支出、右: 収入）
+      const summaryCol = (type, data) => {
+        const sign = type === '支出' ? '-' : '+';
+        const color = type === '支出' ? '#ff3b30' : '#34c759';
+        // 決まったカテゴリーは全部並べ、一覧にない古いカテゴリーも金額があれば後ろに足す
+        const cats = [...categoriesData[type], ...Object.keys(data).filter(c => !categoriesData[type].includes(c))];
+        const rows = cats.map(cat => {
+          const v = data[cat] || 0;
+          return `
+            <div class="summary-row${v ? '' : ' zero'}">
+              <span class="dot" style="background:${categoryColors[cat] || '#ccc'};"></span>
+              <span class="name">${escapeHtml(cat)}</span>
+              <span class="val" style="color:${color};">${v ? sign + v.toLocaleString() : ''}</span>
+            </div>`;
+        }).join('');
+        return `<div class="summary-col"><div class="summary-head">${type}</div>${rows}</div>`;
       };
-
-      historyExpenseChart = createD('historyExpenseChart', historyExpenseData, historyExpenseTotal, '支出', '支出');
-      historyIncomeChart = createD('historyIncomeChart', historyIncomeData, historyIncomeTotal, '収入', '収入');
+      document.getElementById('month-summary').innerHTML = `
+        <div class="summary-cols">
+          ${summaryCol('支出', historyExpenseData)}
+          ${summaryCol('収入', historyIncomeData)}
+        </div>
+        <div class="summary-total">
+          <div><span>合計</span><span style="color:#ff3b30;">-${historyExpenseTotal.toLocaleString()}</span></div>
+          <div><span>合計</span><span style="color:#34c759;">+${historyIncomeTotal.toLocaleString()}</span></div>
+        </div>`;
     }
 
     function updateResult() {
@@ -776,24 +734,15 @@
       const currentMonth = today.substring(0, 7);
 
       const savingsHistory = {};
-      const monthlyExpense = {};
-      let totalMonthlyExpense = 0;
-      const monthlyIncome = {};
-      let totalMonthlyIncome = 0;
       const monthlyBalance = {};
+      const monthlyCredit = {}; // 月別のカード使用額（使った日の月で集計）
 
       records.forEach(r => {
         const amount = r.type === '収入' ? r.amount : -r.amount;
 
-        // 今月の内訳は「使った日」ベース（カードも利用日に計上）
-        if (r.date.startsWith(currentMonth)) {
-          if (r.type === '支出') {
-            monthlyExpense[r.category] = (monthlyExpense[r.category] || 0) + r.amount;
-            totalMonthlyExpense += r.amount;
-          } else {
-            monthlyIncome[r.category] = (monthlyIncome[r.category] || 0) + r.amount;
-            totalMonthlyIncome += r.amount;
-          }
+        if (r.payment === 'credit') {
+          const useMonth = r.date.substring(0, 7);
+          monthlyCredit[useMonth] = (monthlyCredit[useMonth] || 0) + r.amount;
         }
 
         // 引き落とし前のカード利用は貯金額にはまだ反映しない
@@ -844,8 +793,7 @@
 
       if (lineChart) lineChart.destroy();
       if (monthlyBarChart) monthlyBarChart.destroy();
-      if (expenseChart) expenseChart.destroy();
-      if (incomeChart) incomeChart.destroy();
+      if (creditBarChart) creditBarChart.destroy();
 
       const dates = Object.keys(savingsHistory);
       const monthStartIndices = [];
@@ -943,44 +891,51 @@
         }
       });
 
-      const createD = (id, data, total, type, title) => {
-        const labels = [];
-        const values = [];
-        const bgColors = [];
+      // ===== 月別 クレカ使用額（カードを使い始めた月〜今月、使っていない月は0） =====
+      const creditMonths = [];
+      const firstCreditMonth = Object.keys(monthlyCredit).sort()[0];
+      if (firstCreditMonth) {
+        const lastCreditMonth = [currentMonth, ...Object.keys(monthlyCredit)].sort().pop();
+        let [cy, cm] = firstCreditMonth.split('-').map(Number);
+        while (`${cy}-${pad2(cm)}` <= lastCreditMonth) {
+          creditMonths.push(`${cy}-${pad2(cm)}`);
+          if (++cm > 12) { cm = 1; cy++; }
+        }
+      }
+      const creditData = creditMonths.map(m => monthlyCredit[m] || 0);
+      const creditCanvas = document.getElementById('creditBarChart');
+      creditCanvas.parentElement.style.display = creditMonths.length ? 'block' : 'none';
+      document.getElementById('credit-empty').style.display = creditMonths.length ? 'none' : 'block';
 
-        categoriesData[type].forEach(cat => {
-          if (data[cat]) {
-            labels.push(cat);
-            values.push(data[cat]);
-            bgColors.push(categoryColors[cat] || '#cccccc');
-          }
-        });
-
-        Object.keys(data).forEach(cat => {
-          if (!categoriesData[type].includes(cat) && data[cat]) {
-            labels.push(cat);
-            values.push(data[cat]);
-            bgColors.push(categoryColors[cat] || '#cccccc');
-          }
-        });
-        
-        return new Chart(document.getElementById(id), {
-          type: 'doughnut',
-          data: { labels: labels, datasets: [{ data: values, backgroundColor: bgColors }] },
+      if (creditMonths.length) {
+        creditBarChart = new Chart(creditCanvas, {
+          type: 'bar',
+          data: { labels: creditMonths, datasets: [{ data: creditData, backgroundColor: '#5856d6', borderRadius: 4 }] },
           options: {
-            cutout: '70%',
             plugins: {
               legend: { display: false },
-              title: { display: true, text: title, font: { size: 12 } },
-              centerText: { text: total.toLocaleString() + '円' },
-              tooltip: { callbacks: { label: function(context) { return context.label + ': ' + context.parsed.toLocaleString() + '円'; } } }
+              tooltip: { callbacks: { label: ctx => ctx.parsed.y.toLocaleString() + '円' } }
+            },
+            scales: {
+              y: { min: 0, ticks: { callback: v => v.toLocaleString() } }, // 使用額なので0から上向き
+              x: {
+                ticks: {
+                  autoSkip: false,
+                  maxRotation: 0,
+                  // 月別合計収支と同じく、最初・真ん中・最後の月だけラベルを出す
+                  callback: function(value, index, values) {
+                    const label = this.getLabelForValue(value);
+                    const len = values.length;
+                    const formatted = label.substring(2, 4) + '/' + label.substring(5, 7);
+                    if (len <= 3 || index === 0 || index === len - 1 || index === Math.floor((len - 1) / 2)) return formatted;
+                    return '';
+                  }
+                }
+              }
             }
           }
         });
-      };
-
-      expenseChart = createD('expenseChart', monthlyExpense, totalMonthlyExpense, '支出', '今月の支出');
-      incomeChart = createD('incomeChart', monthlyIncome, totalMonthlyIncome, '収入', '今月の収入');
+      }
     }
 
     function exportData() {
