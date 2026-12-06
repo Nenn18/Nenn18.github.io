@@ -75,6 +75,29 @@
     .detail-amount { font-weight: bold; white-space: nowrap; }
     .badge-credit { display: inline-block; background: #e8f0ff; color: #007aff; font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-left: 4px; vertical-align: middle; }
     .card-summary { background: #f2f7ff; border-radius: 8px; padding: 10px 12px; font-size: 12px; color: #333; margin-bottom: 10px; line-height: 1.6; }
+
+    /* レポートのグラフ：横スクロールできる領域＋左に固定した縦軸 */
+    .chart-title { text-align: center; font-size: 14px; font-weight: bold; margin-top: 10px; }
+    .chart-title:first-child { margin-top: 0; }
+    .scroll-hint { display: none; margin-left: 6px; font-size: 11px; font-weight: normal; color: #8e8e93; }
+    .scroll-chart { display: flex; height: 220px; margin-top: -10px; }
+    .y-axis { position: relative; width: 38px; flex-shrink: 0; font-size: 10px; color: #8e8e93; }
+    .y-axis span { position: absolute; right: 4px; transform: translateY(-50%); white-space: nowrap; }
+    .scroll-area { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    .scroll-area::-webkit-scrollbar { display: none; }
+    .scroll-inner { position: relative; height: 100%; min-width: 100%; }
+
+    /* クレジットカード設定（1枚ごとの枠と、追加用の＋ボタン） */
+    .card-setting { border: 1px solid #e5e5ea; border-radius: 10px; padding: 10px 10px 0; margin-bottom: 10px; }
+    .card-setting-head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+    .card-no { font-weight: bold; font-size: 14px; white-space: nowrap; }
+    .card-setting-head input { margin: 0; padding: 6px 8px; font-size: 14px; flex: 1; min-width: 0; }
+    .card-setting-row { display: flex; gap: 8px; }
+    .card-setting-row > div { flex: 1; min-width: 0; }
+    .card-setting-row label { font-size: 12px; color: #666; }
+    .card-setting-row select { margin: 4px 0 10px; padding: 10px 6px; }
+    .add-card-btn { width: 100%; margin: 0 0 4px; padding: 8px; border: 1.5px dashed #c7c7cc; border-radius: 10px; background: transparent; color: #8e8e93; font-size: 24px; line-height: 1; cursor: pointer; }
+    .add-card-btn:active { background: #f2f2f7; }
     .empty-msg { text-align: center; color: #aaa; font-size: 13px; padding: 30px 0; }
 
     /* 履歴：カテゴリー別合計の表（左に支出、右に収入） */
@@ -130,10 +153,8 @@
     <!-- 支払方法（支出のときだけ表示） -->
     <div id="payment-wrap">
       <label style="font-size: 12px; color: #666;">支払方法</label>
-      <select id="payment" onchange="updateWithdrawHint()">
-        <option value="cash">現金・口座</option>
-        <option value="credit">クレジットカード</option>
-      </select>
+      <!-- 選択肢は「現金・口座」＋登録しているカードの枚数分（JSで作る） -->
+      <select id="payment" onchange="updateWithdrawHint()"></select>
       <div id="withdraw-hint" style="font-size: 12px; color: #007aff; margin: -8px 0 16px;"></div>
     </div>
     <input type="text" id="memo" placeholder="メモ（任意）">
@@ -195,41 +216,32 @@
       <div id="pending-credit" style="font-size: 13px; color: #666; margin-top: 8px; line-height: 1.6;"></div>
     </div>
     <div id="charts-container" style="display: flex; flex-direction: column; gap: 20px;">
-      <div style="text-align: center; font-size: 14px; font-weight: bold;">累計貯金額</div>
-      <div><canvas id="lineChart"></canvas></div>
-      <div style="text-align: center; font-size: 14px; font-weight: bold; margin-top: 10px;">月別 合計収支</div>
-      <div><canvas id="monthlyBarChart"></canvas></div>
-      <!-- 月別のクレジットカード使用額（使い始めた月から） -->
-      <div style="text-align: center; font-size: 14px; font-weight: bold; margin-top: 10px;">月別 クレカ使用額</div>
-      <div><canvas id="creditBarChart"></canvas></div>
+      <!-- 各グラフは直近1年分を表示。それより前は横にスライドすると見られる（縦軸の目盛りは左に固定） -->
+      <div class="chart-title">累計貯金額<span class="scroll-hint" id="lineChart-hint">← スライドで過去</span></div>
+      <div class="scroll-chart" id="lineChart-wrap">
+        <div class="y-axis" id="lineChart-axis"></div>
+        <div class="scroll-area"><div class="scroll-inner"><canvas id="lineChart"></canvas></div></div>
+      </div>
+      <div class="chart-title">月別 合計収支<span class="scroll-hint" id="monthlyBarChart-hint">← スライドで過去</span></div>
+      <div class="scroll-chart" id="monthlyBarChart-wrap">
+        <div class="y-axis" id="monthlyBarChart-axis"></div>
+        <div class="scroll-area"><div class="scroll-inner"><canvas id="monthlyBarChart"></canvas></div></div>
+      </div>
+      <!-- 月別のクレジットカード使用額（使い始めた月から。カードが複数ならカードごとに積み上げ） -->
+      <div class="chart-title">月別 クレカ使用額<span class="scroll-hint" id="creditBarChart-hint">← スライドで過去</span></div>
+      <div class="scroll-chart" id="creditBarChart-wrap">
+        <div class="y-axis" id="creditBarChart-axis"></div>
+        <div class="scroll-area"><div class="scroll-inner"><canvas id="creditBarChart"></canvas></div></div>
+      </div>
       <div id="credit-empty" class="empty-msg" style="display: none;">カードの利用記録はまだありません</div>
     </div>
     
     <hr style="border: none; border-top: 1px solid #eee; margin-top: 30px;">
-    <!-- クレジットカードの締め日・引き落とし日の設定 -->
-    <div style="font-size: 14px; font-weight: bold; margin: 15px 0 5px;">💳 クレジットカード設定</div>
-    <div style="display: flex; gap: 8px;">
-      <div style="flex: 1;">
-        <label style="font-size: 12px; color: #666;">締め日</label>
-        <select id="card-closing" onchange="updateCardExample()"></select>
-      </div>
-      <div style="flex: 1;">
-        <label style="font-size: 12px; color: #666;">引き落とし月</label>
-        <!-- 締め日のある月から数えて何ヶ月後に引き落とすか -->
-        <select id="card-offset" onchange="updateCardExample()">
-          <option value="0">当月</option>
-          <option value="1">翌月</option>
-          <option value="2">翌々月</option>
-        </select>
-      </div>
-      <div style="flex: 1;">
-        <label style="font-size: 12px; color: #666;">引き落とし日</label>
-        <select id="card-payday" onchange="updateCardExample()"></select>
-      </div>
-    </div>
-    <!-- 今の設定だと何日の利用がいつ引き落とされるかの例 -->
-    <div id="card-example" class="card-summary" style="margin-top: -6px;"></div>
-    <button class="secondary-btn" style="margin-top: 0;" onclick="saveCardSettings()">設定を保存</button>
+    <!-- クレジットカードの締め日・引き落とし日の設定（カードごと。＋で追加） -->
+    <div style="font-size: 14px; font-weight: bold; margin: 15px 0 8px;">💳 クレジットカード設定</div>
+    <div id="card-settings-list"></div>
+    <button class="add-card-btn" onclick="addCardDraft()" aria-label="カードを追加">＋</button>
+    <button class="secondary-btn" onclick="saveCardSettings()">設定を保存</button>
 
     <hr style="border: none; border-top: 1px solid #eee; margin-top: 20px;">
     <div style="padding-bottom: 20px;">
@@ -262,10 +274,7 @@
       <div id="edit-payment-wrap" class="modal-row">
         <div>
           <label>支払方法</label>
-          <select id="edit-payment" onchange="onEditDateOrPaymentChange()">
-            <option value="cash">現金・口座</option>
-            <option value="credit">クレジットカード</option>
-          </select>
+          <select id="edit-payment" onchange="onEditDateOrPaymentChange()"></select>
         </div>
         <div id="edit-withdraw-wrap">
           <label>引き落とし日</label>
@@ -331,16 +340,51 @@
     // HTMLに埋め込む文字列のエスケープ（メモに<などが入っても崩れないように）
     const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-    // ===== クレジットカード設定 =====
+    // ===== クレジットカード設定（複数枚） =====
+    // 1枚ごとに { id, name, closingDay, payMonthOffset, payDay, deleted } を持つ
+    // deleted: true は「使わなくなったカード」。一覧と選択肢からは消すが、記録と設定は残して貯金額の計算に使う
     // closingDay / payDay: 1〜28 または 99(=末日)、payMonthOffset: 締め月から何ヶ月後に引き落とすか（0=当月）
     const defaultCardSettings = { closingDay: 99, payMonthOffset: 1, payDay: 27 };
-    function getCardSettings() {
-      try { return { ...defaultCardSettings, ...(JSON.parse(localStorage.getItem('cardSettings')) || {}) }; }
-      catch (e) { return { ...defaultCardSettings }; }
+    function getCards() {
+      try {
+        const cards = JSON.parse(localStorage.getItem('cards'));
+        if (Array.isArray(cards) && cards.length) return cards;
+      } catch (e) {}
+      // 1枚だけだった頃の設定（cardSettings）があれば、それを1枚目として引き継ぐ
+      let old = {};
+      try { old = JSON.parse(localStorage.getItem('cardSettings')) || {}; } catch (e) {}
+      return [{ id: 1, name: '', ...defaultCardSettings, ...old }];
+    }
+    const cardById = id => { const cards = getCards(); return cards.find(c => c.id === id) || cards[0]; };
+    const activeCards = () => getCards().filter(c => !c.deleted); // 今使っているカードだけ
+
+    // カードの表示名（名前があれば名前、なければ「N枚目」。使っているカードが1枚だけなら「カード」）
+    // 削除したカードは削除時の名前に「（削除済み）」を付ける
+    function cardLabel(id, short = false) {
+      const card = getCards().find(c => c.id === id);
+      if (card && card.deleted) return short ? card.name : `${card.name}（削除済み）`;
+      if (card && card.name) return card.name;
+      const active = activeCards();
+      const i = Math.max(0, active.findIndex(c => c.id === id));
+      if (active.length === 1) return short ? 'カード' : 'クレジットカード';
+      return short ? `${i + 1}枚目` : `クレジットカード（${i + 1}枚目）`;
     }
 
-    // 利用日から締め日と引き落とし予定日を計算する（s を渡すと保存前の設定でも計算できる）
-    function calcCardDates(dateStr, s = getCardSettings()) {
+    // 支払方法の選択肢：value は 'cash' か 'credit:カードID'
+    // 使っているカードだけ並べる（編集中の記録が削除済みカードなら、そのカードも残す）
+    function fillPaymentOptions(select, value) {
+      const cards = getCards().filter(c => !c.deleted || `credit:${c.id}` === value);
+      select.innerHTML = '<option value="cash">現金・口座</option>' +
+        cards.map(c => `<option value="credit:${c.id}">${escapeHtml(cardLabel(c.id))}</option>`).join('');
+      if (value && [...select.options].some(o => o.value === value)) select.value = value;
+    }
+    const parsePayment = value => value && value.startsWith('credit:')
+      ? { payment: 'credit', cardId: Number(value.split(':')[1]) }
+      : { payment: 'cash' };
+    const paymentValueOf = r => r.payment === 'credit' ? `credit:${r.cardId || getCards()[0].id}` : 'cash';
+
+    // 利用日から締め日と引き落とし予定日を計算する（s はカード1枚分の設定）
+    function calcCardDates(dateStr, s) {
       const [y, m, d] = dateStr.split('-').map(Number);
       let closeMonth = m - 1;
       const closeDay = s.closingDay === 99 ? lastDayOf(y, closeMonth) : s.closingDay;
@@ -353,29 +397,15 @@
       const pd = s.payDay === 99 ? lastDayOf(py, pm) : Math.min(s.payDay, lastDayOf(py, pm));
       return { closeDate, withdrawDate: fmtDate(py, pm, pd) };
     }
-    const calcWithdrawDate = dateStr => calcCardDates(dateStr).withdrawDate;
-
-    // 設定画面の選択中の値を読む
-    function readCardSettingsUI() {
-      return {
-        closingDay: parseInt(document.getElementById('card-closing').value, 10),
-        payMonthOffset: parseInt(document.getElementById('card-offset').value, 10),
-        payDay: parseInt(document.getElementById('card-payday').value, 10)
-      };
-    }
+    const calcWithdrawDate = (dateStr, cardId) => calcCardDates(dateStr, cardById(cardId)).withdrawDate;
 
     // 「当月」なのに引き落とし日が締め日以前だと、締める前に引き落とされてしまうのでNG
     const isInvalidCardSettings = s =>
       s.payMonthOffset === 0 && (s.payDay === 99 ? 31 : s.payDay) <= (s.closingDay === 99 ? 31 : s.closingDay);
 
-    // 設定の下に「〇/〇〜〇/〇の利用 → 〇/〇引き落とし」を前回分と今回分の2期間表示
-    function updateCardExample() {
-      const s = readCardSettingsUI();
-      const elem = document.getElementById('card-example');
-      if (isInvalidCardSettings(s)) {
-        elem.innerHTML = '⚠️ 「当月」の場合は、引き落とし日を締め日より後にしてください';
-        return;
-      }
+    // 「〇/〇〜〇/〇の利用 → 〇/〇引き落とし」を前回分と今回分の2期間ぶん作る
+    function cardExampleHtml(s) {
+      if (isInvalidCardSettings(s)) return '⚠️ 「当月」の場合は、引き落とし日を締め日より後にしてください';
       const md = str => `${Number(str.substring(5, 7))}/${Number(str.substring(8))}`;
       const shift = (str, days) => { // 'YYYY-MM-DD' を days 日ずらす
         const [y, m, d] = str.split('-').map(Number);
@@ -395,34 +425,103 @@
         return `${md(shift(prevCloseOf(closeDate), 1))}〜${md(closeDate)}の利用 → <b>${md(r.withdrawDate)}引き落とし</b>`;
       };
       const currentClose = calcCardDates(todayStr(), s).closeDate;
-      elem.innerHTML = `${line(prevCloseOf(currentClose))}<br>${line(currentClose)}（今の期間）`;
+      return `${line(prevCloseOf(currentClose))}<br>${line(currentClose)}（今の期間）`;
     }
 
     // お金が実際に出ていく日（カードは引き落とし日、それ以外は入力日）
     const cashDate = r => (r.payment === 'credit' && r.withdrawDate) ? r.withdrawDate : r.date;
 
+    // ===== カード設定画面（保存するまでは cardDraft に編集中の内容を持つ） =====
+    let cardDraft = [];
+    const dayOptionsHtml = selected => [...Array(28)].map((_, i) => i + 1).concat(99)
+      .map(v => `<option value="${v}"${v === selected ? ' selected' : ''}>${v === 99 ? '末日' : v + '日'}</option>`).join('');
+
+    // 削除済みのカードは表示しない。i は cardDraft の中の位置、no は画面上の「N枚目」
+    function renderCardSettings() {
+      const activeCount = cardDraft.filter(c => !c.deleted).length;
+      let no = 0;
+      document.getElementById('card-settings-list').innerHTML = cardDraft.map((c, i) => c.deleted ? '' : `
+        <div class="card-setting">
+          <div class="card-setting-head">
+            <span class="card-no">${++no}枚目</span>
+            <input type="text" placeholder="名前（任意）例: 楽天カード" value="${escapeHtml(c.name || '')}" oninput="cardDraft[${i}].name = this.value">
+            ${activeCount > 1 ? `<button class="icon-btn delete" onclick="removeCardDraft(${i}, ${no})" aria-label="このカードを削除">${ICON_TRASH}</button>` : ''}
+          </div>
+          <div class="card-setting-row">
+            <div>
+              <label>締め日</label>
+              <select onchange="setCardDraft(${i}, 'closingDay', this.value)">${dayOptionsHtml(c.closingDay)}</select>
+            </div>
+            <div>
+              <label>引き落とし月</label>
+              <select onchange="setCardDraft(${i}, 'payMonthOffset', this.value)">
+                ${['当月', '翌月', '翌々月'].map((t, v) => `<option value="${v}"${v === c.payMonthOffset ? ' selected' : ''}>${t}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label>引き落とし日</label>
+              <select onchange="setCardDraft(${i}, 'payDay', this.value)">${dayOptionsHtml(c.payDay)}</select>
+            </div>
+          </div>
+          <div class="card-summary" id="card-example-${i}">${cardExampleHtml(c)}</div>
+        </div>`).join('');
+    }
+
+    // 締め日などを変えたら、そのカードの例だけ書き換える
+    function setCardDraft(i, key, value) {
+      cardDraft[i][key] = parseInt(value, 10);
+      document.getElementById(`card-example-${i}`).innerHTML = cardExampleHtml(cardDraft[i]);
+    }
+
+    function addCardDraft() {
+      const nextId = Math.max(0, ...cardDraft.map(c => c.id)) + 1;
+      cardDraft.push({ id: nextId, name: '', ...defaultCardSettings });
+      renderCardSettings();
+    }
+
+    // カードの削除。記録が残っているカードは「削除済み」にするだけで、記録（＝お金のデータ）は消さない
+    function removeCardDraft(i, no) {
+      const c = cardDraft[i];
+      const label = c.name || `${no}枚目のカード`;
+      const records = JSON.parse(localStorage.getItem('records')) || [];
+      const used = records.filter(r => r.payment === 'credit' && r.cardId === c.id).length;
+      const note = used
+        ? `\n\nこのカードの記録${used}件はそのまま残り、貯金額の計算にも使われます。\n入力の選択肢と、この一覧からは消えます。`
+        : '';
+      if (!confirm(`「${label}」を削除しますか？${note}\n\n（「設定を保存」を押すと確定します）`)) return;
+      if (used) {
+        c.deleted = true;
+        c.name = label; // 番号が変わっても履歴で分かるよう、削除時の名前を残す
+      } else {
+        cardDraft.splice(i, 1); // 記録がないカードは跡形なく消してよい
+      }
+      renderCardSettings();
+    }
+
     function initCardSettingsUI() {
-      const dayOptions = [...Array(28)].map((_, i) => `<option value="${i + 1}">${i + 1}日</option>`).join('') + '<option value="99">末日</option>';
-      document.getElementById('card-closing').innerHTML = dayOptions;
-      document.getElementById('card-payday').innerHTML = dayOptions;
-      const s = getCardSettings();
-      document.getElementById('card-closing').value = s.closingDay;
-      document.getElementById('card-offset').value = s.payMonthOffset;
-      document.getElementById('card-payday').value = s.payDay;
-      updateCardExample();
+      cardDraft = getCards().map(c => ({ ...c }));
+      renderCardSettings();
+    }
+
+    // 支払方法の選択肢（入力画面）をカード設定に合わせて作り直す
+    function refreshPaymentSelects() {
+      const sel = document.getElementById('payment');
+      fillPaymentOptions(sel, sel.value);
+      updateWithdrawHint();
     }
 
     function saveCardSettings() {
-      const s = readCardSettingsUI();
-      if (isInvalidCardSettings(s)) return alert('「当月」の場合は、引き落とし日を締め日より後にしてください');
-      localStorage.setItem('cardSettings', JSON.stringify(s));
+      const bad = cardDraft.filter(c => !c.deleted).findIndex(isInvalidCardSettings);
+      if (bad !== -1) return alert(`${bad + 1}枚目：「当月」の場合は、引き落とし日を締め日より後にしてください`);
+      localStorage.setItem('cards', JSON.stringify(cardDraft));
       // 既存のカード記録の引き落とし日を新しい設定で再計算するか確認
       if (confirm('設定を保存しました。\n既存のクレジットカード記録の引き落とし日も再計算しますか？')) {
         const records = JSON.parse(localStorage.getItem('records')) || [];
-        records.forEach(r => { if (r.payment === 'credit') r.withdrawDate = calcWithdrawDate(r.date); });
+        records.forEach(r => { if (r.payment === 'credit') r.withdrawDate = calcWithdrawDate(r.date, r.cardId); });
         localStorage.setItem('records', JSON.stringify(records));
       }
-      updateWithdrawHint();
+      initCardSettingsUI();
+      refreshPaymentSelects();
       updateResult();
     }
 
@@ -430,8 +529,8 @@
     function updateWithdrawHint() {
       const hint = document.getElementById('withdraw-hint');
       const date = document.getElementById('date').value;
-      const isCredit = document.getElementById('payment').value === 'credit';
-      hint.textContent = (isCredit && date) ? `💳 引き落とし予定日: ${calcWithdrawDate(date)}` : '';
+      const pay = parsePayment(document.getElementById('payment').value);
+      hint.textContent = (pay.payment === 'credit' && date) ? `💳 引き落とし予定日: ${calcWithdrawDate(date, pay.cardId)}` : '';
     }
 
     function updateCategoryOptions() {
@@ -448,7 +547,6 @@
       document.getElementById('payment-wrap').style.display = type === '支出' ? 'block' : 'none';
     }
     updateCategoryOptions();
-    initCardSettingsUI();
 
     let lineChart, monthlyBarChart, creditBarChart;
 
@@ -458,7 +556,10 @@
       document.getElementById('screen-' + id).classList.add('active');
       document.getElementById('nav-' + id).classList.add('active');
       if (id === 'history') updateTable();
-      if (id === 'report') updateResult();
+      if (id === 'report') {
+        updateResult();
+        scrollChartsToEnd(); // 画面を開いたときに最新の月が見えるように
+      }
     }
 
     let currentTableMode = 'すべて';
@@ -484,15 +585,18 @@
       const amount = parseInt(document.getElementById('amount').value, 10);
       if (!date || isNaN(amount)) return alert('入力内容を確認してください');
       // 収入は常に現金扱い。カード払いは引き落とし予定日も保存しておく
-      const payment = type === '支出' ? document.getElementById('payment').value : 'cash';
-      const rec = { id: Date.now(), date, type, category, memo, amount, payment };
-      if (payment === 'credit') rec.withdrawDate = calcWithdrawDate(date);
+      const pay = type === '支出' ? parsePayment(document.getElementById('payment').value) : { payment: 'cash' };
+      const rec = { id: Date.now(), date, type, category, memo, amount, payment: pay.payment };
+      if (pay.payment === 'credit') {
+        rec.cardId = pay.cardId; // どのカードで払ったか
+        rec.withdrawDate = calcWithdrawDate(date, pay.cardId);
+      }
       const records = JSON.parse(localStorage.getItem('records')) || [];
       records.push(rec);
       localStorage.setItem('records', JSON.stringify(records));
       document.getElementById('memo').value = '';
       document.getElementById('amount').value = '';
-      alert(payment === 'credit' ? `追加しました！\n（引き落とし予定日: ${rec.withdrawDate}）` : '追加しました！');
+      alert(pay.payment === 'credit' ? `追加しました！\n（${cardLabel(pay.cardId)}・引き落とし予定日: ${rec.withdrawDate}）` : '追加しました！');
       updateResult();
     }
 
@@ -515,7 +619,7 @@
     // 支出のときだけ支払方法、カードのときだけ引き落とし日を表示
     function refreshEditPaymentUI() {
       const isExpense = document.getElementById('edit-type').value === '支出';
-      const isCredit = document.getElementById('edit-payment').value === 'credit';
+      const isCredit = parsePayment(document.getElementById('edit-payment').value).payment === 'credit';
       document.getElementById('edit-payment-wrap').style.display = isExpense ? 'flex' : 'none';
       // 非表示時は場所ごと消して、支払方法が横幅いっぱいに広がるようにする
       document.getElementById('edit-withdraw-wrap').style.display = (isExpense && isCredit) ? 'block' : 'none';
@@ -529,8 +633,9 @@
     // 日付や支払方法を変えたら、引き落とし日を設定から自動で計算し直す（手動で上書きも可）
     function onEditDateOrPaymentChange() {
       const date = document.getElementById('edit-date').value;
-      if (document.getElementById('edit-payment').value === 'credit' && date) {
-        document.getElementById('edit-withdraw').value = calcWithdrawDate(date);
+      const pay = parsePayment(document.getElementById('edit-payment').value);
+      if (pay.payment === 'credit' && date) {
+        document.getElementById('edit-withdraw').value = calcWithdrawDate(date, pay.cardId);
       }
       refreshEditPaymentUI();
     }
@@ -544,8 +649,8 @@
       document.getElementById('edit-date').value = r.date;
       document.getElementById('edit-type').value = r.type;
       fillEditCategories(r.type, r.category);
-      document.getElementById('edit-payment').value = r.payment === 'credit' ? 'credit' : 'cash';
-      document.getElementById('edit-withdraw').value = r.payment === 'credit' ? (r.withdrawDate || calcWithdrawDate(r.date)) : '';
+      fillPaymentOptions(document.getElementById('edit-payment'), paymentValueOf(r));
+      document.getElementById('edit-withdraw').value = r.payment === 'credit' ? (r.withdrawDate || calcWithdrawDate(r.date, r.cardId)) : '';
       document.getElementById('edit-memo').value = r.memo || '';
       document.getElementById('edit-amount').value = r.amount;
       refreshEditPaymentUI();
@@ -565,14 +670,20 @@
       const date = document.getElementById('edit-date').value;
       const type = document.getElementById('edit-type').value;
       const amount = parseInt(document.getElementById('edit-amount').value, 10);
-      const payment = type === '支出' ? document.getElementById('edit-payment').value : 'cash';
+      const pay = type === '支出' ? parsePayment(document.getElementById('edit-payment').value) : { payment: 'cash' };
       const withdrawDate = document.getElementById('edit-withdraw').value;
       if (!date || isNaN(amount)) return alert('入力内容を確認してください');
-      if (payment === 'credit' && !withdrawDate) return alert('引き落とし日を入力してください');
+      if (pay.payment === 'credit' && !withdrawDate) return alert('引き落とし日を入力してください');
 
-      Object.assign(r, { date, type, category: document.getElementById('edit-category').value, memo: document.getElementById('edit-memo').value, amount, payment });
-      if (payment === 'credit') r.withdrawDate = withdrawDate;
-      else delete r.withdrawDate; // 現金に変えたら引き落とし日は不要
+      Object.assign(r, { date, type, category: document.getElementById('edit-category').value, memo: document.getElementById('edit-memo').value, amount, payment: pay.payment });
+      if (pay.payment === 'credit') {
+        r.cardId = pay.cardId;
+        r.withdrawDate = withdrawDate;
+      } else {
+        // 現金に変えたらカード情報と引き落とし日は不要
+        delete r.cardId;
+        delete r.withdrawDate;
+      }
 
       localStorage.setItem('records', JSON.stringify(records));
       openDates.add(date); // 日付を変えても、移動先の日の詳細を開いておく
@@ -604,16 +715,23 @@
       const dayGroups = {}; // { 'YYYY-MM-DD': [record, ...] }
       let creditUsed = 0;      // この月のカード利用額（利用日ベース）
       let creditWithdrawn = 0; // この月に引き落とされるカード額（引き落とし日ベース）
+      const usedByCard = {}, withdrawnByCard = {}; // カードごとの内訳
 
       records.forEach(r => {
-        if (r.payment === 'credit' && selectedMonth && cashDate(r).startsWith(selectedMonth)) creditWithdrawn += r.amount;
+        if (r.payment === 'credit' && selectedMonth && cashDate(r).startsWith(selectedMonth)) {
+          creditWithdrawn += r.amount;
+          withdrawnByCard[r.cardId] = (withdrawnByCard[r.cardId] || 0) + r.amount;
+        }
         if (selectedMonth && !r.date.startsWith(selectedMonth)) return;
 
         // 円グラフは「使った日」ベースで集計（カードも利用日に計上）
         if (r.type === '支出') {
           historyExpenseData[r.category] = (historyExpenseData[r.category] || 0) + r.amount;
           historyExpenseTotal += r.amount;
-          if (r.payment === 'credit') creditUsed += r.amount;
+          if (r.payment === 'credit') {
+            creditUsed += r.amount;
+            usedByCard[r.cardId] = (usedByCard[r.cardId] || 0) + r.amount;
+          }
         } else {
           historyIncomeData[r.category] = (historyIncomeData[r.category] || 0) + r.amount;
           historyIncomeTotal += r.amount;
@@ -627,7 +745,11 @@
       const summaryElem = document.getElementById('card-summary');
       if (creditUsed || creditWithdrawn) {
         summaryElem.style.display = 'block';
-        summaryElem.innerHTML = `💳 この月のカード利用: <b>${creditUsed.toLocaleString()}円</b><br>🏦 この月の引き落とし: <b>${creditWithdrawn.toLocaleString()}円</b>`;
+        // カードが2枚以上あるときは、合計の下にカードごとの内訳も出す
+        const breakdown = byCard => getCards().length < 2 ? '' :
+          Object.keys(byCard).map(Number).map(id => `<br>　└ ${escapeHtml(cardLabel(id, true))}: ${byCard[id].toLocaleString()}円`).join('');
+        summaryElem.innerHTML = `💳 この月のカード利用: <b>${creditUsed.toLocaleString()}円</b>${breakdown(usedByCard)}`
+          + `<br>🏦 この月の引き落とし: <b>${creditWithdrawn.toLocaleString()}円</b>${breakdown(withdrawnByCard)}`;
       } else {
         summaryElem.style.display = 'none';
       }
@@ -655,7 +777,7 @@
         const detailHtml = items.map(r => {
           const color = r.type === '支出' ? '#ff3b30' : '#34c759';
           const sign = r.type === '支出' ? '-' : '+';
-          const badge = r.payment === 'credit' ? '<span class="badge-credit">💳 カード</span>' : '';
+          const badge = r.payment === 'credit' ? `<span class="badge-credit">💳 ${escapeHtml(cardLabel(r.cardId, true))}</span>` : '';
           const subs = [];
           if (r.memo) subs.push(escapeHtml(r.memo));
           if (r.payment === 'credit') subs.push(`引き落とし予定: ${cashDate(r).substring(5).replace('-', '/')}${cashDate(r) <= todayStr() ? '（済）' : ''}`);
@@ -735,7 +857,8 @@
 
       const savingsHistory = {};
       const monthlyBalance = {};
-      const monthlyCredit = {}; // 月別のカード使用額（使った日の月で集計）
+      const monthlyCredit = {};       // 月別のカード使用額（使った日の月で集計）
+      const monthlyCreditByCard = {}; // { カードID: { 'YYYY-MM': 金額 } }
 
       records.forEach(r => {
         const amount = r.type === '収入' ? r.amount : -r.amount;
@@ -743,6 +866,8 @@
         if (r.payment === 'credit') {
           const useMonth = r.date.substring(0, 7);
           monthlyCredit[useMonth] = (monthlyCredit[useMonth] || 0) + r.amount;
+          const byMonth = (monthlyCreditByCard[r.cardId] = monthlyCreditByCard[r.cardId] || {});
+          byMonth[useMonth] = (byMonth[useMonth] || 0) + r.amount;
         }
 
         // 引き落とし前のカード利用は貯金額にはまだ反映しない
@@ -805,14 +930,13 @@
           lastMonth = m;
         }
       });
-      
-      const len = monthStartIndices.length;
-      const displayIndices = [];
-      if (len > 0) displayIndices.push(monthStartIndices[0]);
-      if (len > 1) displayIndices.push(monthStartIndices[len - 1]);
-      if (len > 2) displayIndices.push(monthStartIndices[Math.floor((len - 1) / 2)]);
 
-      lineChart = new Chart(document.getElementById('lineChart'), {
+      // 最後の日付から1年以内の点の数（＝最初に画面に収める範囲）
+      const lastDate = dates[dates.length - 1] || today;
+      const oneYearBefore = `${Number(lastDate.substring(0, 4)) - 1}${lastDate.substring(4)}`;
+      const lineVisible = dates.filter(d => d > oneYearBefore).length;
+
+      lineChart = makeScrollChart('lineChart', {
         type: 'line', 
         data: { 
           labels: dates, 
@@ -840,56 +964,46 @@
                 }
               },
               ticks: {
-                autoSkip: false, 
+                autoSkip: false,
                 maxRotation: 0,
+                font: { size: 10 },
+                // 奇数月（1,3,5…）の最初の点に「〇月」を出す（毎月だと文字がくっつくため）
                 callback: function(value, index) {
-                  if (displayIndices.includes(index)) {
-                    const label = dates[index];
-                    return label.substring(2, 4) + '/' + label.substring(5, 7);
-                  }
-                  return '';
+                  if (!monthStartIndices.includes(index)) return '';
+                  const isFirst = index === monthStartIndices[0];
+                  return (isFirst || Number(dates[index].substring(5, 7)) % 2 === 1) ? monthTick(dates[index], isFirst) : '';
                 }
               }
             }
-          } 
+          }
         }
-      });
+      }, dates.length, lineVisible);
 
       const sortedMonths = Object.keys(monthlyBalance).filter(m => m >= '2025-08').sort();
       const balanceData = sortedMonths.map(m => monthlyBalance[m]);
       const maxAbs = Math.max(0, ...balanceData.map(Math.abs));
       const yLimit = maxAbs === 0 ? 10000 : maxAbs;
-      
-      monthlyBarChart = new Chart(document.getElementById('monthlyBarChart'), {
+
+      monthlyBarChart = makeScrollChart('monthlyBarChart', {
         type: 'bar', data: { labels: sortedMonths, datasets: [{ data: balanceData, backgroundColor: balanceData.map(v => v >= 0 ? '#007aff' : '#ff3b30') }] },
-        options: { 
-          plugins: { legend: { display: false } }, 
-          scales: { 
+        options: {
+          plugins: {
+            legend: { display: false },
+            tooltip: { callbacks: { label: ctx => ctx.parsed.y.toLocaleString() + '円' } }
+          },
+          scales: {
             y: { max: yLimit, min: -yLimit },
             x: {
               ticks: {
-                autoSkip: false, // ★追加：スマホでも線を間引かせないための最強の1行！
+                autoSkip: false, // スマホでもラベルを間引かせない
                 maxRotation: 0,
-                callback: function(value, index, values) {
-                  const label = this.getLabelForValue(value);
-                  if (!label) return '';
-                  
-                  const len = values.length;
-                  const formattedLabel = label.substring(2, 4) + '/' + label.substring(5, 7); 
-                  
-                  if (len <= 3) return formattedLabel;
-                  
-                  if (index === 0 || index === len - 1 || index === Math.floor((len - 1) / 2)) {
-                    return formattedLabel;
-                  }
-                  
-                  return '';
-                }
+                font: { size: 10 },
+                callback: function(value, index) { return monthTick(this.getLabelForValue(value), index === 0); }
               }
             }
-          } 
+          }
         }
-      });
+      }, sortedMonths.length, 12);
 
       // ===== 月別 クレカ使用額（カードを使い始めた月〜今月、使っていない月は0） =====
       const creditMonths = [];
@@ -902,40 +1016,88 @@
           if (++cm > 12) { cm = 1; cy++; }
         }
       }
-      const creditData = creditMonths.map(m => monthlyCredit[m] || 0);
-      const creditCanvas = document.getElementById('creditBarChart');
-      creditCanvas.parentElement.style.display = creditMonths.length ? 'block' : 'none';
+      document.getElementById('creditBarChart-wrap').style.display = creditMonths.length ? 'flex' : 'none';
+      document.getElementById('creditBarChart-hint').style.display = 'none';
       document.getElementById('credit-empty').style.display = creditMonths.length ? 'none' : 'block';
 
       if (creditMonths.length) {
-        creditBarChart = new Chart(creditCanvas, {
+        // カードごとに1系列（2枚以上なら積み上げ棒＋凡例）
+        const cardColors = ['#5856d6', '#ff9500', '#00c7be', '#ff2d55', '#34c759', '#8e8e93'];
+        const usedCardIds = getCards().map(c => c.id).filter(id => monthlyCreditByCard[id]);
+        const multi = usedCardIds.length > 1;
+        const datasets = usedCardIds.map((id, i) => ({
+          label: cardLabel(id, true),
+          data: creditMonths.map(m => monthlyCreditByCard[id][m] || 0),
+          backgroundColor: cardColors[i % cardColors.length],
+          borderRadius: 4
+        }));
+        creditBarChart = makeScrollChart('creditBarChart', {
           type: 'bar',
-          data: { labels: creditMonths, datasets: [{ data: creditData, backgroundColor: '#5856d6', borderRadius: 4 }] },
+          data: { labels: creditMonths, datasets },
           options: {
             plugins: {
-              legend: { display: false },
-              tooltip: { callbacks: { label: ctx => ctx.parsed.y.toLocaleString() + '円' } }
+              legend: { display: multi, position: 'top', labels: { boxWidth: 10, font: { size: 11 } } },
+              tooltip: { callbacks: {
+                label: ctx => (multi ? ctx.dataset.label + ': ' : '') + ctx.parsed.y.toLocaleString() + '円',
+                footer: items => multi ? `合計: ${(monthlyCredit[items[0].label] || 0).toLocaleString()}円` : ''
+              } }
             },
             scales: {
-              y: { min: 0, ticks: { callback: v => v.toLocaleString() } }, // 使用額なので0から上向き
+              y: { min: 0, stacked: true }, // 使用額なので0から上向き
               x: {
+                stacked: true,
                 ticks: {
                   autoSkip: false,
                   maxRotation: 0,
-                  // 月別合計収支と同じく、最初・真ん中・最後の月だけラベルを出す
-                  callback: function(value, index, values) {
-                    const label = this.getLabelForValue(value);
-                    const len = values.length;
-                    const formatted = label.substring(2, 4) + '/' + label.substring(5, 7);
-                    if (len <= 3 || index === 0 || index === len - 1 || index === Math.floor((len - 1) / 2)) return formatted;
-                    return '';
-                  }
+                  font: { size: 10 },
+                  callback: function(value, index) { return monthTick(this.getLabelForValue(value), index === 0); }
                 }
               }
             }
           }
-        });
+        }, creditMonths.length, 12);
       }
+    }
+
+    // ===== 横スクロールできるグラフ =====
+    // 縦軸の目盛り（1万以上は「15万」のように短く）
+    const fmtAxis = v => Math.abs(v) >= 10000 ? `${+(v / 10000).toFixed(1)}万` : v.toLocaleString();
+
+    // 月のラベル（例: 「4月」。1月と一番左のラベルだけ、下に年も出す）
+    const monthTick = (ym, isFirst) => {
+      const m = Number(ym.substring(5, 7));
+      return (isFirst || m === 1) ? [`${m}月`, ym.substring(0, 4)] : `${m}月`;
+    };
+
+    // total 件のうち visible 件ぶんが画面幅に収まるようにグラフを横に広げる。
+    // 縦軸の目盛りはスクロールしても見えるよう、グラフの外（左側）に固定して描く
+    function makeScrollChart(canvasId, config, total, visible) {
+      const canvas = document.getElementById(canvasId);
+      const ratio = Math.max(1, total / Math.max(visible, 1));
+      canvas.parentElement.style.width = `${ratio * 100}%`;
+      document.getElementById(canvasId + '-hint').style.display = ratio > 1 ? 'inline' : 'none';
+
+      const axisEl = document.getElementById(canvasId + '-axis');
+      config.options.responsive = true;
+      config.options.maintainAspectRatio = false; // 高さは .scroll-chart の高さに合わせる
+      config.options.scales.y.ticks = { ...(config.options.scales.y.ticks || {}), display: false };
+      config.plugins = [{
+        id: 'fixedYAxis',
+        // グラフの大きさが決まるたびに、目盛りの位置を左の欄に写す
+        afterUpdate(chart) {
+          const y = chart.scales.y;
+          axisEl.innerHTML = y.ticks
+            .map(t => `<span style="top:${y.getPixelForValue(t.value)}px">${fmtAxis(t.value)}</span>`).join('');
+        }
+      }];
+      const chart = new Chart(canvas, config);
+      scrollChartsToEnd();
+      return chart;
+    }
+
+    // 最初は一番右（最新）を表示する
+    function scrollChartsToEnd() {
+      requestAnimationFrame(() => document.querySelectorAll('.scroll-area').forEach(el => { el.scrollLeft = el.scrollWidth; }));
     }
 
     function exportData() {
@@ -965,6 +1127,21 @@
       };
       input.click();
     }
+
+    // 1枚だけだった頃のカード記録（cardIdなし）を1枚目のカードに紐づける
+    function migrateCardData() {
+      const cards = getCards();
+      localStorage.setItem('cards', JSON.stringify(cards));
+      const records = JSON.parse(localStorage.getItem('records')) || [];
+      let changed = false;
+      records.forEach(r => { if (r.payment === 'credit' && !r.cardId) { r.cardId = cards[0].id; changed = true; } });
+      if (changed) localStorage.setItem('records', JSON.stringify(records));
+    }
+
+    // 起動時の準備（アイコンなどの定義が終わってから行う）
+    migrateCardData();
+    fillPaymentOptions(document.getElementById('payment'), 'cash');
+    initCardSettingsUI();
 
     window.onload = () => {
       updateResult();
