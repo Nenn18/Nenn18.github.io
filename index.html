@@ -153,8 +153,13 @@
     <!-- 支払方法（支出のときだけ表示） -->
     <div id="payment-wrap">
       <label style="font-size: 12px; color: #666;">支払方法</label>
-      <!-- 選択肢は「現金・口座」＋登録しているカードの枚数分（JSで作る） -->
-      <select id="payment" onchange="updateWithdrawHint()"></select>
+      <!-- 「現金・口座」か「クレジットカード」を選ぶ -->
+      <select id="payment" onchange="onInputPaymentChange()"></select>
+      <!-- クレジットカードを選んだとき、カードが2枚以上あれば「どのカードか」を選ぶ -->
+      <div id="payment-card-wrap" style="display: none;">
+        <label style="font-size: 12px; color: #666;">使うカード</label>
+        <select id="payment-card" onchange="updateWithdrawHint()"></select>
+      </div>
       <div id="withdraw-hint" style="font-size: 12px; color: #007aff; margin: -8px 0 16px;"></div>
     </div>
     <input type="text" id="memo" placeholder="メモ（任意）">
@@ -212,8 +217,8 @@
         <span style="font-size: 16px; font-weight: bold; color: #333;">円</span>
       </div>
       <div id="savings-diff" style="font-size: 15px; font-weight: bold; margin-top: 5px;"></div>
-      <!-- まだ引き落とされていないカード利用額 -->
-      <div id="pending-credit" style="font-size: 13px; color: #666; margin-top: 8px; line-height: 1.6;"></div>
+      <!-- ② カードの引き落とし日まで減らさない場合の貯金額（口座の実際の残高）。①より小さく表示 -->
+      <div id="pending-credit" style="font-size: 13px; color: #666; margin-top: 10px; line-height: 1.6;"></div>
     </div>
     <div id="charts-container" style="display: flex; flex-direction: column; gap: 20px;">
       <!-- 各グラフは直近1年分を表示。それより前は横にスライドすると見られる（縦軸の目盛りは左に固定） -->
@@ -505,8 +510,32 @@
 
     // 支払方法の選択肢（入力画面）をカード設定に合わせて作り直す
     function refreshPaymentSelects() {
-      const sel = document.getElementById('payment');
-      fillPaymentOptions(sel, sel.value);
+      fillInputPayment(inputPaymentValue());
+    }
+
+    // ===== 入力画面の支払方法：「現金・口座／クレジットカード」＋「使うカード」の2段で選ぶ =====
+    // value（'cash' か 'credit:カードID'）に合わせて2つのプルダウンを作り直す
+    function fillInputPayment(value) {
+      const method = document.getElementById('payment');
+      const cardSel = document.getElementById('payment-card');
+      const cards = activeCards();
+      method.innerHTML = '<option value="cash">現金・口座</option><option value="credit">クレジットカード</option>';
+      method.value = value && value.startsWith('credit') ? 'credit' : 'cash';
+      cardSel.innerHTML = cards.map(c => `<option value="${c.id}">${escapeHtml(cardLabel(c.id, true))}</option>`).join('');
+      const prevId = parsePayment(value).cardId;
+      if (cards.some(c => c.id === prevId)) cardSel.value = String(prevId); // 前に選んでいたカードを残す
+      onInputPaymentChange();
+    }
+    // 今選ばれている支払方法を 'cash' / 'credit:カードID' の形で返す
+    function inputPaymentValue() {
+      if (document.getElementById('payment').value !== 'credit') return 'cash';
+      const id = document.getElementById('payment-card').value || (activeCards()[0] || getCards()[0]).id;
+      return `credit:${id}`;
+    }
+    // クレジットカードを選んだときだけ「使うカード」を出す（カードが1枚なら選ぶ必要がないので出さない）
+    function onInputPaymentChange() {
+      const isCredit = document.getElementById('payment').value === 'credit';
+      document.getElementById('payment-card-wrap').style.display = (isCredit && activeCards().length >= 2) ? 'block' : 'none';
       updateWithdrawHint();
     }
 
@@ -529,7 +558,7 @@
     function updateWithdrawHint() {
       const hint = document.getElementById('withdraw-hint');
       const date = document.getElementById('date').value;
-      const pay = parsePayment(document.getElementById('payment').value);
+      const pay = parsePayment(inputPaymentValue());
       hint.textContent = (pay.payment === 'credit' && date) ? `💳 引き落とし予定日: ${calcWithdrawDate(date, pay.cardId)}` : '';
     }
 
@@ -585,7 +614,7 @@
       const amount = parseInt(document.getElementById('amount').value, 10);
       if (!date || isNaN(amount)) return alert('入力内容を確認してください');
       // 収入は常に現金扱い。カード払いは引き落とし予定日も保存しておく
-      const pay = type === '支出' ? parsePayment(document.getElementById('payment').value) : { payment: 'cash' };
+      const pay = type === '支出' ? parsePayment(inputPaymentValue()) : { payment: 'cash' };
       const rec = { id: Date.now(), date, type, category, memo, amount, payment: pay.payment };
       if (pay.payment === 'credit') {
         rec.cardId = pay.cardId; // どのカードで払ったか
@@ -843,8 +872,9 @@
     function updateResult() {
       const records = JSON.parse(localStorage.getItem('records')) || [];
       if (records.length === 0) return;
-      // 貯金額は「実際にお金が動いた日」で計算する（カードは引き落とし日）
-      records.sort((a, b) => cashDate(a).localeCompare(cashDate(b)));
+      // ① 貯金額・グラフは「使った日」で計算する（カードも引き落とし日を待たずにその日に減らす）
+      // ② 引き落とし日まで減らさない額（口座の実際の残高）は、①に未引き落とし分を足し戻して出す
+      records.sort((a, b) => a.date.localeCompare(b.date));
       const today = todayStr();
       const t = new Date();
       const thirtyDaysAgoDate = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 30);
@@ -870,12 +900,9 @@
           byMonth[useMonth] = (byMonth[useMonth] || 0) + r.amount;
         }
 
-        // 引き落とし前のカード利用は貯金額にはまだ反映しない
-        const cDate = cashDate(r);
-        if (r.payment === 'credit' && cDate > today) {
-          pendingCredit += r.amount;
-          return;
-        }
+        // まだ引き落とされていないカード利用額（②の計算用）。①ではその日に減らす
+        if (r.payment === 'credit' && cashDate(r) > today) pendingCredit += r.amount;
+        const cDate = r.date; // ①：使った日
 
         currentSavings += amount;
 
@@ -894,10 +921,12 @@
         monthlyBalance[monthKey] = (monthlyBalance[monthKey] || 0) + amount;
       });
 
-      // 未引き落としのカード利用額と、引き落とし後の見込み残高
+      // ② 引き落とし日まで減らさない貯金額（＝今の口座残高）。未引き落としがあるときだけ出す
       const pendingElem = document.getElementById('pending-credit');
       pendingElem.innerHTML = pendingCredit
-        ? `💳 カード引き落とし予定: <b style="color:#ff3b30;">-${pendingCredit.toLocaleString()}円</b><br>引き落とし後の見込み: <b>${(currentSavings - pendingCredit).toLocaleString()}円</b>`
+        ? `<div style="font-size:12px;">カード引き落とし前の残高</div>
+           <div style="font-size:20px; font-weight:bold; color:#333;">${(currentSavings + pendingCredit).toLocaleString()}<span style="font-size:12px;"> 円</span></div>
+           <div>💳 引き落とし予定: <b style="color:#ff3b30;">-${pendingCredit.toLocaleString()}円</b></div>`
         : '';
       
       document.getElementById('current-savings').innerText = currentSavings.toLocaleString();
@@ -1140,7 +1169,7 @@
 
     // 起動時の準備（アイコンなどの定義が終わってから行う）
     migrateCardData();
-    fillPaymentOptions(document.getElementById('payment'), 'cash');
+    fillInputPayment('cash');
     initCardSettingsUI();
 
     window.onload = () => {
